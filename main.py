@@ -1,6 +1,7 @@
 import json
 import socket
 import subprocess
+import tempfile
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -10,15 +11,19 @@ from flask import Flask, jsonify, render_template, request
 
 app = Flask(__name__)
 
-SILAS_HOST = "localhost" 
-SILAS_PORT = 11434      
+EDGE_TTS = "/home/theo/piper-env/bin/edge-tts"
+VOICE = "en-GB-SoniaNeural"
 
+SILAS_HOST = "localhost"  # or Silas's IP, e.g. "192.168.1.50"
+SILAS_PORT = 11434        # change to the port Silas uses
+# Change these if Silas isn't a Linux service called "silas"
 SILAS_COMMANDS = {
     "start": ["sudo", "-n", "systemctl", "start", "silas"],
     "stop": ["sudo", "-n", "systemctl", "stop", "silas"],
     "restart": ["sudo", "-n", "systemctl", "restart", "silas"],
 }
 
+# Change these to your location
 LAT, LON = 55.615, -4.67
 NEWS_FEED = "https://feeds.bbci.co.uk/news/rss.xml"
 
@@ -98,6 +103,7 @@ def news():
 
 
 class Article(HTMLParser):
+    """Collects the text of the paragraphs inside a page's <article>."""
     SKIP = {"figure", "nav", "aside", "footer"}
 
     def __init__(self):
@@ -127,10 +133,12 @@ class Article(HTMLParser):
         if self.in_p:
             self.paragraphs[-1] += data
 
+
 @app.route("/story")
 def story():
     url = request.args.get("url", "")
     parts = urllib.parse.urlparse(url)
+    # Only fetch BBC pages
     if parts.scheme != "https" or parts.hostname not in ("www.bbc.co.uk", "www.bbc.com"):
         return jsonify(paragraphs=[]), 400
     try:
@@ -154,6 +162,7 @@ def silas():
 
 @app.route("/silas/<action>", methods=["POST"])
 def silas_control(action):
+    # The header stops other websites from triggering these
     if action not in SILAS_COMMANDS or request.headers.get("X-Sage") != "1":
         return jsonify(display="Not allowed", speech="Not allowed"), 403
     try:
@@ -163,6 +172,23 @@ def silas_control(action):
         app.logger.exception("Silas %s failed", action)
         message = f"Silas {action} failed"
     return jsonify(display=message, speech=message)
+
+
+@app.route("/sonia")
+def sonia():
+    text = request.args.get("text", "").strip()[:3000]
+    if not text:
+        return "", 204
+    try:
+        with tempfile.TemporaryDirectory() as folder:
+            path = folder + "/speech.mp3"
+            subprocess.run([EDGE_TTS, "--voice", VOICE, "--text=" + text,
+                            "--write-media", path], check=True, timeout=60)
+            with open(path, "rb") as f:
+                return app.response_class(f.read(), mimetype="audio/mpeg")
+    except (OSError, subprocess.SubprocessError):
+        app.logger.exception("Sonia failed")
+        return "", 502
 
 
 if __name__ == "__main__":

@@ -81,23 +81,15 @@
     const readout = document.getElementById("readout");
     const list = document.getElementById("headlines");
 
-    function bestVoice() {
-        const voices = speechSynthesis.getVoices().filter(v => v.lang === "en-GB");
-        return voices.find(v => v.name.includes("Natural"))
-            || voices.find(v => v.name.includes("Google"))
-            || voices[0];
-    }
-    speechSynthesis.getVoices(); 
+    const player = new Audio();
+    player.onplaying = () => document.body.classList.add("speaking");
+    player.onpause = player.onended = player.onerror = () => document.body.classList.remove("speaking");
 
     function speak(text) {
-        speechSynthesis.cancel();
-        const utterance = new SpeechSynthesisUtterance(text);
-        utterance.lang = "en-GB";
-        const voice = bestVoice();
-        if (voice) utterance.voice = voice;
-        utterance.onstart = () => document.body.classList.add("speaking");
-        utterance.onend = utterance.onerror = () => document.body.classList.remove("speaking");
-        speechSynthesis.speak(utterance);
+        player.pause();
+        if (!text.trim()) return;
+        player.src = "/sonia?text=" + encodeURIComponent(text);
+        player.play().catch(error => console.log("Could not play speech", error));
     }
 
     function show(text, big = false) {
@@ -111,7 +103,7 @@
     }
 
     async function load(url) {
-        speak(" "); 
+        speak(" ");  // unlocks speech on touch devices while the tap is still "live"
         show("Loading");
         try {
             const response = await fetch(url);
@@ -185,7 +177,7 @@
             const response = await fetch("/story?url=" + encodeURIComponent(story.link));
             paragraphs = (await response.json()).paragraphs;
         } catch {}
-        if (!button.isConnected) return; 
+        if (!button.isConnected) return;  // you went back while it was loading
         if (!paragraphs.length) {
             button.textContent = "Couldn't load this story";
             return;
@@ -196,7 +188,7 @@
 
     function showStory(story) {
         list.replaceChildren();
-        addItem(element("button", "Back to headlines", () => { speechSynthesis.cancel(); showHeadlines(); }));
+        addItem(element("button", "Back to headlines", () => { player.pause(); showHeadlines(); }));
         addItem(element("h2", story.title));
         addItem(element("p", story.summary));
         const more = element("button", "Read the full story", () => showFullStory(story, more));
@@ -228,7 +220,7 @@
     }
 
     function stopSpeaking() {
-        speechSynthesis.cancel();
+        player.pause();
         document.body.classList.remove("speaking");
         show("Ready");
     }
