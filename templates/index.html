@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Sage Centre</title>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@200;400;600&display=swap" rel="stylesheet">
+<style>
+    * { box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent; user-select:none; }
+    body { background:#000; color:#fff; font-family:Sora, "Segoe UI", Arial, sans-serif; height:100vh; height:100dvh;
+           overflow:hidden; display:grid; grid-template-columns:minmax(170px, 28%) 1fr;
+           grid-template-rows:auto minmax(0, 1fr); gap:16px; padding:16px; }
+    #bg { position:fixed; inset:0; width:100%; height:100%; object-fit:cover; z-index:-1; pointer-events:none; filter:grayscale(1); }
+    header { grid-column:1 / -1; display:flex; justify-content:space-between; font-size:1.5rem; font-weight:600;
+             text-shadow:0 0 18px #fff; }
+    nav { grid-column:1; grid-row:2; display:flex; flex-direction:column; gap:14px; min-height:0; }
+    button { flex:1; min-height:0; display:flex; align-items:center; gap:14px; padding:0 18px; text-align:left;
+             font:600 clamp(1rem, 3vmin, 1.4rem) Sora, "Segoe UI", Arial, sans-serif; color:#fff; cursor:pointer;
+             border:2px solid transparent; border-radius:20px; touch-action:manipulation;
+             background:linear-gradient(rgba(0,0,0,.78), rgba(0,0,0,.78)) padding-box,
+                        linear-gradient(135deg, #fff, #555 40%, #222 70%, #fff) border-box;
+             box-shadow:0 0 18px rgba(255,255,255,.2); transition:transform .12s, box-shadow .12s; }
+    button svg { width:32px; height:32px; flex-shrink:0; fill:none; stroke:currentColor; stroke-width:1.8;
+                 stroke-linecap:round; stroke-linejoin:round; }
+    button:active { color:#000; transform:scale(.95); box-shadow:0 0 45px #fff;
+             background:linear-gradient(#fff, #fff) padding-box, #fff border-box; }
+    button:focus-visible { outline:3px solid #fff; outline-offset:3px; }
+    main { grid-column:2; grid-row:2; min-height:0; overflow-y:auto; display:flex; flex-direction:column;
+           justify-content:safe center; text-align:center; padding:24px; border-radius:24px;
+           border:1px solid rgba(255,255,255,.3); background:rgba(0,0,0,.4);
+           backdrop-filter:blur(5px); -webkit-backdrop-filter:blur(5px); }
+    #readout { font-size:2.4rem; font-weight:200; text-shadow:0 0 25px #fff; }
+    #readout.big { font-size:clamp(3.5rem, 20vmin, 9rem); }
+    .speaking #readout, .speaking header { animation:glow 1s ease-in-out infinite alternate; }
+    @keyframes glow { to { text-shadow:0 0 45px #fff; } }
+    body.news #readout { display:none; }
+    #headlines { list-style:none; text-align:left; font-size:clamp(1rem, 3vmin, 1.35rem); line-height:1.4; }
+    #headlines li { padding:14px 16px; margin:8px 0; background:rgba(0,0,0,.55); border-left:4px solid #fff;
+                    border-radius:10px; }
+    @media (prefers-reduced-motion: reduce) { * { animation:none !important; transition:none !important; } }
+    main { touch-action:pan-y; overscroll-behavior:contain; }
+    body.weather #readout { display:none; }
+    #weather { text-align:left; }
+    #weather h1 { font-size:clamp(3.5rem, 18vmin, 8rem); font-weight:200; text-align:center; line-height:1.1; }
+    #weather h2 { font-size:1.2rem; margin:24px 0 8px; }
+    .sky { text-align:center; font-size:1.4rem; }
+    .stats { display:grid; grid-template-columns:repeat(2, 1fr); gap:8px; margin-top:16px; }
+    .stats div, .row { padding:12px 14px; border:1px solid rgba(255,255,255,.3); border-radius:12px; background:rgba(0,0,0,.55); }
+    .row { display:grid; grid-template-columns:4.5em 1fr auto auto; gap:12px; margin-top:8px; }
+    #headlines li { padding:0; border:0; background:none; }
+    #headlines button, #headlines a { display:block; width:100%; padding:16px; font-size:inherit; color:#fff;
+        text-align:left; border:1px solid rgba(255,255,255,.4); border-radius:12px; background:rgba(0,0,0,.6);
+        box-shadow:none; text-decoration:none; }
+    #headlines button:active { color:#000; background:#fff; }
+    #headlines h2 { font-size:1.6rem; margin:16px 0 10px; }
+    #headlines p { font-size:1.2rem; margin-bottom:16px; }
+    .brand { align-self:center; font-size:1rem; font-weight:400; opacity:.7; }
+</style>
+</head>
+<body>
+    <video id="bg" autoplay muted loop playsinline aria-hidden="true">
+        <source src="/static/blackhole.webm" type="video/webm">
+        <source src="https://kershawindustries.co.uk/blackhole.webm" type="video/webm">
+    </video>
+    <header><span>Sage Centre</span><span class="brand">Kershaw Industries</span><span id="clock"></span></header>
+
+    <main>
+        <div id="readout">Ready</div>
+        <div id="weather"></div>
+        <ul id="headlines"></ul>
+    </main>
+
+    <nav>
+        <button onclick="getWeather()"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg>Weather</button>
+        <button onclick="getNews()"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h10M7 13h10M7 17h6"/></svg>Latest news</button>
+        <button onclick="Silas()"><svg viewBox="0 0 24 24"><path d="M12 3l2.8 5.8 6.2.8-4.6 4.3 1.2 6.1L12 17l-5.6 3 1.2-6.1L3 9.6l6.2-.8z"/></svg>Silas</button>
+        <button onclick="stopSpeaking()"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>Stop</button>
+    </nav>
+
+<script>
+    const readout = document.getElementById("readout");
+    const list = document.getElementById("headlines");
+
+    function bestVoice() {
+        const voices = speechSynthesis.getVoices().filter(v => v.lang === "en-GB");
+        return voices.find(v => v.name.includes("Natural"))
+            || voices.find(v => v.name.includes("Google"))
+            || voices[0];
+    }
+    speechSynthesis.getVoices(); 
+
+    function speak(text) {
+        speechSynthesis.cancel();
+        const utterance = new SpeechSynthesisUtterance(text);
+        utterance.lang = "en-GB";
+        const voice = bestVoice();
+        if (voice) utterance.voice = voice;
+        utterance.onstart = () => document.body.classList.add("speaking");
+        utterance.onend = utterance.onerror = () => document.body.classList.remove("speaking");
+        speechSynthesis.speak(utterance);
+    }
+
+    function show(text, big = false) {
+        readout.textContent = text;
+        readout.classList.toggle("big", big);
+        list.replaceChildren();
+        document.getElementById("weather").replaceChildren();
+        document.body.classList.remove("weather");
+        document.querySelector("main").scrollTop = 0;
+        document.body.classList.remove("news");
+    }
+
+    async function load(url) {
+        speak(" "); 
+        show("Loading");
+        try {
+            const response = await fetch(url);
+            return await response.json();
+        } catch {
+            return { display: "No connection", speech: "No connection" };
+        }
+    }
+
+    async function getWeather() {
+        const data = await load("/weather");
+        show(data.display, true);
+        if (data.hours) showForecast(data);
+        speak(data.speech);
+    }
+
+    function showForecast(w) {
+        const row = (...cells) => `<div class="row">${cells.map(c => `<span>${c}</span>`).join("")}</div>`;
+        const day = date => new Date(date + "T12:00").toLocaleDateString("en-GB", { weekday: "short" });
+        document.body.classList.add("weather");
+        document.getElementById("weather").innerHTML = `
+            <h1>${w.display}</h1>
+            <p class="sky">${w.sky}</p>
+            <div class="stats">
+                <div>Feels like ${w.feels}°</div><div>Wind ${w.wind} mph</div>
+                <div>Humidity ${w.humidity}%</div><div>Sun ${w.sunrise} to ${w.sunset}</div>
+            </div>
+            <h2>Next 24 hours</h2>
+            ${w.hours.map(h => row(h.time, h.sky, `${h.rain}% rain`, `${h.temp}°`)).join("")}
+            <h2>This week</h2>
+            ${w.days.map(d => row(day(d.date), d.sky, `${d.rain}% rain`, `${d.high}° / ${d.low}°`)).join("")}`;
+    }
+
+    let stories = [];
+
+    async function getNews() {
+        const data = await load("/news");
+        show(data.headlines ? "News" : data.display, Boolean(data.headlines));
+        if (data.headlines) {
+            stories = data.headlines;
+            showHeadlines();
+        }
+        speak(data.speech);
+    }
+
+    function element(tag, text, onTap) {
+        const el = document.createElement(tag);
+        el.textContent = text;
+        if (onTap) el.onclick = onTap;
+        return el;
+    }
+
+    function addItem(child) {
+        const item = document.createElement("li");
+        item.appendChild(child);
+        list.appendChild(item);
+    }
+
+    function showHeadlines() {
+        document.body.classList.add("news");
+        list.replaceChildren();
+        stories.forEach(story => addItem(element("button", story.title, () => showStory(story))));
+        document.querySelector("main").scrollTop = 0;
+    }
+
+    async function showFullStory(story, button) {
+        button.textContent = "Loading";
+        button.onclick = null;
+        let paragraphs = [];
+        try {
+            const response = await fetch("/story?url=" + encodeURIComponent(story.link));
+            paragraphs = (await response.json()).paragraphs;
+        } catch {}
+        if (!button.isConnected) return; 
+        if (!paragraphs.length) {
+            button.textContent = "Couldn't load this story";
+            return;
+        }
+        button.parentElement.remove();
+        paragraphs.forEach(text => addItem(element("p", text)));
+    }
+
+    function showStory(story) {
+        list.replaceChildren();
+        addItem(element("button", "Back to headlines", () => { speechSynthesis.cancel(); showHeadlines(); }));
+        addItem(element("h2", story.title));
+        addItem(element("p", story.summary));
+        const more = element("button", "Read the full story", () => showFullStory(story, more));
+        addItem(more);
+        document.querySelector("main").scrollTop = 0;
+        speak(story.title + ". " + story.summary);
+    }
+
+    async function Silas() {
+        const data = await load("/silas");
+        show(data.display);
+        speak(data.speech);
+        ["start", "stop", "restart"].forEach(action => {
+            const label = action[0].toUpperCase() + action.slice(1) + " Silas";
+            addItem(element("button", label, () => controlSilas(action)));
+        });
+    }
+
+    async function controlSilas(action) {
+        speak(" ");
+        show("Working");
+        let data = { display: "No connection", speech: "No connection" };
+        try {
+            const response = await fetch("/silas/" + action, { method: "POST", headers: { "X-Sage": "1" } });
+            data = await response.json();
+        } catch {}
+        show(data.display);
+        speak(data.speech);
+    }
+
+    function stopSpeaking() {
+        speechSynthesis.cancel();
+        document.body.classList.remove("speaking");
+        show("Ready");
+    }
+
+    function tick() {
+        document.getElementById("clock").textContent =
+            new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+    }
+    tick();
+    setInterval(tick, 1000);
+</script>
+</body>
+</html>
