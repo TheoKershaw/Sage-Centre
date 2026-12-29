@@ -13,7 +13,7 @@
     #bg { position:fixed; inset:0; width:100%; height:100%; object-fit:cover; z-index:-1; pointer-events:none; filter:grayscale(1); }
     header { grid-column:1 / -1; display:flex; justify-content:space-between; font-size:1.5rem; font-weight:600;
              text-shadow:0 0 18px #fff; }
-    nav { grid-column:1; grid-row:2; display:flex; flex-direction:column; gap:14px; min-height:0; }
+    nav { grid-column:1; grid-row:2; display:flex; flex-direction:column; gap:10px; min-height:0; }
     button { flex:1; min-height:0; display:flex; align-items:center; gap:14px; padding:0 18px; text-align:left;
              font:600 clamp(1rem, 3vmin, 1.4rem) Sora, "Segoe UI", Arial, sans-serif; color:#fff; cursor:pointer;
              border:2px solid transparent; border-radius:20px; touch-action:manipulation;
@@ -55,6 +55,9 @@
     #headlines h2 { font-size:1.6rem; margin:16px 0 10px; }
     #headlines p { font-size:1.2rem; margin-bottom:16px; }
     .brand { align-self:center; font-size:1rem; font-weight:400; opacity:.7; }
+    body.app #readout { display:none; }
+    #app iframe { width:100%; border:0; border-radius:12px; margin-bottom:12px; }
+    #app button { width:100%; padding:14px; margin-bottom:8px; }
 </style>
 </head>
 <body>
@@ -67,6 +70,7 @@
     <main>
         <div id="readout">Ready</div>
         <div id="weather"></div>
+        <div id="app"></div>
         <ul id="headlines"></ul>
     </main>
 
@@ -74,6 +78,8 @@
         <button onclick="getWeather()"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg>Weather</button>
         <button onclick="getNews()"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h10M7 13h10M7 17h6"/></svg>Latest news</button>
         <button onclick="Silas()"><svg viewBox="0 0 24 24"><path d="M12 3l2.8 5.8 6.2.8-4.6 4.3 1.2 6.1L12 17l-5.6 3 1.2-6.1L3 9.6l6.2-.8z"/></svg>Silas</button>
+        <button onclick="openSystem()"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg>System</button>
+        <button onclick="openSpotify()"><svg viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>Music</button>
         <button onclick="stopSpeaking()"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>Stop</button>
     </nav>
 
@@ -97,9 +103,9 @@
         readout.classList.toggle("big", big);
         list.replaceChildren();
         document.getElementById("weather").replaceChildren();
-        document.body.classList.remove("weather");
+        document.getElementById("app").replaceChildren();
+        document.body.classList.remove("weather", "news", "app");
         document.querySelector("main").scrollTop = 0;
-        document.body.classList.remove("news");
     }
 
     async function load(url) {
@@ -201,6 +207,7 @@
         const data = await load("/silas");
         show(data.display);
         speak(data.speech);
+        if (data.ip) addItem(element("p", "Local IP: " + data.ip));
         ["start", "stop", "restart"].forEach(action => {
             const label = action[0].toUpperCase() + action.slice(1) + " Silas";
             addItem(element("button", label, () => controlSilas(action)));
@@ -217,6 +224,70 @@
         } catch {}
         show(data.display);
         speak(data.speech);
+    }
+
+    // Add your own: the ID is the last part of a playlist's share link
+    const PLAYLISTS = { "Today's Top Hits": "37i9dQZF1DXcBWIGoYBM5M" };
+
+    function openApp() {
+        player.pause();
+        show("");
+        document.body.classList.add("app");
+        return document.getElementById("app");
+    }
+
+    function frame(src, className, height) {
+        const f = document.createElement("iframe");
+        f.sandbox = "allow-scripts allow-same-origin allow-presentation";
+        f.allow = "autoplay; encrypted-media; fullscreen; picture-in-picture";
+        f.referrerPolicy = "strict-origin-when-cross-origin";
+        f.className = className;
+        if (height) f.height = height;
+        f.src = src;
+        return f;
+    }
+
+    function openSpotify() {
+        const box = openApp();
+        const screen = element("div", "");
+
+        const open = id => screen.replaceChildren(
+            frame(
+                `https://open.spotify.com/embed/playlist/${id}`,
+                "music",
+                352
+            )
+        );
+
+        box.append(
+            screen,
+            ...Object.entries(PLAYLISTS).map(
+                ([name, id]) => element("button", name, () => open(id))
+            )
+        );
+
+        open(Object.values(PLAYLISTS)[0]);
+    }
+
+    async function openSystem() {
+        speak(" ");
+        const box = openApp();
+        const grid = element("div", "Loading");
+        grid.className = "stats";
+        box.append(grid);
+        let spoken = false;
+        while (grid.isConnected) {  
+            try {
+                const data = await (await fetch("/system")).json();
+                if (!grid.isConnected) return;
+                grid.replaceChildren(...data.stats.map(([name, value]) => element("div", `${name}: ${value}`)));
+                if (!spoken) speak(data.speech);
+                spoken = true;
+            } catch {
+                grid.textContent = "No connection";
+            }
+            await new Promise(done => setTimeout(done, 3000));
+        }
     }
 
     function stopSpeaking() {

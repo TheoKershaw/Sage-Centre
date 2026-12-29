@@ -1,7 +1,11 @@
+import glob
 import json
+import os
+import shutil
 import socket
 import subprocess
 import tempfile
+import time
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -14,16 +18,14 @@ app = Flask(__name__)
 EDGE_TTS = "/home/theo/piper-env/bin/edge-tts"
 VOICE = "en-GB-SoniaNeural"
 
-SILAS_HOST = "localhost"  # or Silas's IP, e.g. "192.168.1.50"
-SILAS_PORT = 11434        # change to the port Silas uses
-# Change these if Silas isn't a Linux service called "silas"
+SILAS_HOST = "localhost"
+SILAS_PORT = 11434      
 SILAS_COMMANDS = {
     "start": ["sudo", "-n", "systemctl", "start", "silas"],
     "stop": ["sudo", "-n", "systemctl", "stop", "silas"],
     "restart": ["sudo", "-n", "systemctl", "restart", "silas"],
 }
 
-# Change these to your location
 LAT, LON = 55.615, -4.67
 NEWS_FEED = "https://feeds.bbci.co.uk/news/rss.xml"
 
@@ -103,7 +105,6 @@ def news():
 
 
 class Article(HTMLParser):
-    """Collects the text of the paragraphs inside a page's <article>."""
     SKIP = {"figure", "nav", "aside", "footer"}
 
     def __init__(self):
@@ -138,7 +139,6 @@ class Article(HTMLParser):
 def story():
     url = request.args.get("url", "")
     parts = urllib.parse.urlparse(url)
-    # Only fetch BBC pages
     if parts.scheme != "https" or parts.hostname not in ("www.bbc.co.uk", "www.bbc.com"):
         return jsonify(paragraphs=[]), 400
     try:
@@ -150,19 +150,29 @@ def story():
         return jsonify(paragraphs=[]), 502
 
 
+def silas_ip():
+    try:
+        if SILAS_HOST not in ("localhost", "127.0.0.1"):
+            return socket.gethostbyname(SILAS_HOST)
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("10.255.255.255", 1))
+            return s.getsockname()[0]
+    except OSError:
+        return "Unknown"
+
+
 @app.route("/silas")
 def silas():
     try:
         with socket.create_connection((SILAS_HOST, SILAS_PORT), timeout=3):
             pass
-        return jsonify(display="Online", speech="Silas is running smoothly")
+        return jsonify(display="Online", speech="Silas is running smoothly", ip=silas_ip())
     except OSError:
-        return jsonify(display="Offline", speech="Silas seems to be offline")
+        return jsonify(display="Offline", speech="Silas seems to be offline", ip=silas_ip())
 
 
 @app.route("/silas/<action>", methods=["POST"])
 def silas_control(action):
-    # The header stops other websites from triggering these
     if action not in SILAS_COMMANDS or request.headers.get("X-Sage") != "1":
         return jsonify(display="Not allowed", speech="Not allowed"), 403
     try:
@@ -172,6 +182,74 @@ def silas_control(action):
         app.logger.exception("Silas %s failed", action)
         message = f"Silas {action} failed"
     return jsonify(display=message, speech=message)
+
+
+def read(path):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def cpu_times():
+    values = [int(v) for v in read("/proc/stat").splitlines()[0].split()[1:9]]
+    return sum(values), values[3] + values[4] 
+
+
+def sensors():
+    temps, fans = [], []
+    for chip in glob.glob("/sys/class/hwmon/hwmon*"):
+        name = read(chip + "/name")
+        for path in sorted(glob.glob(chip + "/temp*_input")):
+            label = read(path.replace("_input", "_label"))
+            if read(path).lstrip("-").isdigit():
+                temps.append((f"{name} {label}".strip(), int(read(path)) / 1000))
+        for path in sorted(glob.glob(chip + "/fan*_input")):
+            if read(path).isdigit():
+                fans.append(int(read(path)))
+    if not temps:  
+        for zone in glob.glob("/sys/class/thermal/thermal_zone*"):
+            if read(zone + "/temp").isdigit():
+                temps.append((read(zone + "/type"), int(read(zone + "/temp")) / 1000))
+    return temps, fans
+
+
+@app.route("/system")
+def system():
+    try:
+        total1, idle1 = cpu_times()
+        time.sleep(0.5)
+        total2, idle2 = cpu_times()
+        usage = round(100 * (1 - (idle2 - idle1) / max(total2 - total1, 1)))
+
+        temps, fans = sensors()
+        cpu = [t for n, t in temps if any(k in n.lower() for k in ("cpu", "coretemp", "k10temp", "x86_pkg", "package"))]
+        cpu_temp = round(max(cpu)) if cpu else None
+
+        memory = {line.split(":")[0]: int(line.split()[1]) for line in read("/proc/meminfo").splitlines()}
+        used = (memory["MemTotal"] - memory["MemAvailable"]) / 1048576
+        disk = shutil.disk_usage("/")
+        minutes = int(float(read("/proc/uptime").split()[0]) // 60)
+
+        stats = [
+            ("CPU temperature", f"{cpu_temp}°C" if cpu_temp is not None else "No sensor"),
+            ("CPU usage", f"{usage}%"),
+            ("CPU cores", str(os.cpu_count())),
+            ("Load average", " ".join(f"{x:.2f}" for x in os.getloadavg())),
+            ("Memory", f"{used:.1f} of {memory['MemTotal'] / 1048576:.1f} GB"),
+            ("Disk", f"{disk.used / 1e9:.0f} of {disk.total / 1e9:.0f} GB"),
+            ("Uptime", f"{minutes // 1440}d {minutes % 1440 // 60}h {minutes % 60}m"),
+        ]
+        stats += [(f"Temp: {n}", f"{t:.0f}°C") for n, t in temps]
+        stats += [(f"Fan {i}", f"{rpm} rpm") for i, rpm in enumerate(fans, 1)]
+        speech = f"CPU is at {usage} percent"
+        if cpu_temp is not None:
+            speech += f" and {cpu_temp} degrees"
+        return jsonify(stats=stats, speech=speech)
+    except Exception:
+        app.logger.exception("System stats failed")
+        return jsonify(stats=[], speech="System stats unavailable"), 502
 
 
 @app.route("/sonia")
